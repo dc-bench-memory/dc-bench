@@ -1,0 +1,11 @@
+# core: building pairs, scoring, and the analysis scripts
+pyyaml>=6.0
+
+# optional: the dense-retrieval embedding server (embed_server.py)
+# torch
+# transformers
+
+# optional: model serving for new evaluation runs
+# vllm
+
+# optional: screenshots (shots.py) need a local Chrome or Chromium
