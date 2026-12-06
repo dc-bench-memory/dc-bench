@@ -5,3 +5,7 @@ __pycache__/
 data/
 results/
 *.log
+runs/
+*.egg-info/
+build/
+.pytest_cache/
