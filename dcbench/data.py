@@ -131,7 +131,7 @@ def download(dest, everything=False):
     except ImportError:
         hf = shutil.which("hf") or shutil.which("huggingface-cli")
         if not hf:
-            raise SystemExit("install huggingface_hub (pip install 'dcbench[hf]') to download the data")
+            raise SystemExit("install huggingface_hub (pip install 'dc-bench-memory[hf]') to download the data")
         cmd = [hf, "download", REPO_ID, "--repo-type", "dataset", "--local-dir", dest]
         for p in patterns or []:
             cmd += ["--include", p]
