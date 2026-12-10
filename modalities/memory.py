@@ -22,7 +22,12 @@ The protocol is RESEARCH.md E10:
 Methods -- each a reimplementation of a published one, at its own prompt AND
 its own schedule, because for some of these the schedule IS the method:
   resum         ReSum (arXiv 2509.13313): summarise the raw transcript when it
-                crosses a token budget, then RESET and continue from the summary
+                crosses a token budget, then RESET and continue from the summary.
+                As released with arXiv v1, each summary is written from the new steps
+                only, and the previous summary is dropped (issue #1)
+  resum_fixed   ReSum as in its paper: each summary is written from the previous
+                summary plus the new steps. Use this one; `resum` is kept unchanged
+                so that arXiv v1's ReSum row stays reproducible
   magentic      Magentic-One (arXiv 2411.04468): the task ledger's facts sheet,
                 GIVEN / TO-LOOK-UP / TO-DERIVE / EDUCATED GUESSES
   acon          ACON (ICML 2026): its initial guideline P^(0), held fixed --
@@ -174,9 +179,11 @@ INIT = {
 
 UPDATE = {
     # ReSum (arXiv 2509.13313) Appendix B, "Prompt for Context Summarization",
-    # verbatim. {state} is the raw transcript accumulated since the last
-    # collapse, NOT a previous summary -- ReSum resets the working history and
-    # continues from (task, summary), it does not accrete summaries.
+    # verbatim. For `resum`, {state} is only the raw transcript accumulated
+    # since the last collapse, so the previous summary is lost at each collapse.
+    # That was a mistake (issue #1): after a reset ReSum's working history is
+    # (task, summary), so its next summary is written from the previous summary
+    # plus the new turns. `resum_fixed` does that; `resum` is kept for v1.
     # Deviation: the paper's best variant trains a dedicated summariser
     # (ReSumTool-30B); this is its training-free baseline, run on the actor.
     "resum": ("You are an expert at analyzing conversation history and extracting "
@@ -422,6 +429,14 @@ UPDATE["ledger_events_only"] = (_ev[:_ev.index("## LEDGER\n")] + _ev[_ev.index("
                                  .replace("Output the two sections and nothing else.", "Output the section and nothing else.") \
                                  .replace("Do not copy catalogues, menus or listings into either section.",
                                           "Do not copy catalogues, menus or listings into it.")
+
+# ReSum as in its paper: the summariser also sees the previous summary. `resum` itself is
+# unchanged (not in RESUM_CARRY) so arXiv v1's ReSum row stays reproducible.
+RESUM_CARRY = {"resum_fixed"}
+SCHEDULE["resum_fixed"] = "budget"
+INIT["resum_fixed"] = None
+UPDATE["resum_fixed"] = UPDATE["resum"]
+
 
 class Store:
     """prefix-hash -> state, persisted as jsonl, safe across threads.
@@ -753,7 +768,12 @@ def _advance(client, method, sched, state, s, task, rules, case, n):
         st = json.loads(state)
         st["tail"] = (st["tail"] + "\n\n" + _step_text(s)).strip()
         if _est_tokens(st["tail"]) > RESUM_TRIGGER:
-            prompt = UPDATE[method].format(task=task, state=st["tail"])
+            conv = st["tail"]
+            if method in RESUM_CARRY and st["summary"]:
+                # ReSum Alg. 1: after a reset the working history is (q, s), so the
+                # next summary is written from the previous summary + the new turns.
+                conv = "PREVIOUS SUMMARY\n" + st["summary"] + "\n\n" + conv
+            prompt = UPDATE[method].format(task=task, state=conv)
             assert case["question"] not in prompt      # never sees the probe
             st["summary"] = _gen(client, prompt)
             st["tail"] = ""
