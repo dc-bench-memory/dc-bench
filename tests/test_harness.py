@@ -16,13 +16,18 @@ from conftest import DATA
 class Server:
     """An OpenAI-compatible mock. `mode`: answer (first option), 400, 500, or tokenize."""
 
-    def __init__(self, mode="answer", tokens=1000):
-        self.mode, self.tokens, self.requests = mode, tokens, []
+    def __init__(self, mode="answer", tokens=1000, context=None):
+        self.mode, self.tokens, self.context, self.requests = mode, tokens, context, []
         srv = self
 
         class H(BaseHTTPRequestHandler):
             def log_message(self, *a):
                 pass
+
+            def do_GET(self):
+                if srv.context is None:
+                    return self._send(404, {"error": "no"})
+                self._send(200, {"data": [{"id": "m", "max_model_len": srv.context}]})
 
             def do_POST(self):
                 req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -191,6 +196,22 @@ def test_max_model_len_sizes_the_output_like_the_paper():
         assert sent["max_tokens"] == 65536 - 60000 - 256
         assert any(p == "/tokenize" for p, _ in s.requests)
         s.tokens = 63000                                   # leaves < 3072 for the answer
+        with pytest.raises(LLMError) as e:
+            llm.answer("p", ["a", "b"], 1500, True)
+        assert e.value.final
+    finally:
+        s.close()
+
+
+def test_a_smaller_server_context_is_respected(capsys):
+    s = Server(tokens=28000, context=32768)
+    try:
+        llm = LLM(s.url, "m", max_model_len=65536)
+        llm.answer("p", ["a", "b"], 1500, True)
+        sent = [r for p, r in s.requests if p.endswith("/chat/completions")][-1]
+        assert sent["max_tokens"] == 32768 - 28000 - 256
+        assert "max-model-len 32768" in capsys.readouterr().out
+        s.tokens = 30000                                   # leaves < 3072 of the server's context
         with pytest.raises(LLMError) as e:
             llm.answer("p", ["a", "b"], 1500, True)
         assert e.value.final
